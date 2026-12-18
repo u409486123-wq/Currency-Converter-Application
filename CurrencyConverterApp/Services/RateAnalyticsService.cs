@@ -5,16 +5,13 @@ using CurrencyConverterApp.Models;
 
 namespace CurrencyConverterApp.Services
 {
-    /// <summary>
-    /// خدمة التحليل التاريخي وحساب الإحصائيات وسلاسل الرسم البياني.
-    /// </summary>
     public class RateAnalyticsService : BaseRateService, IAnalyticsService
     {
         private readonly IRateRepository _repository;
 
         public override string ServiceName
         {
-            get { return "خدمة التحليل التاريخي لأسعار الصرف"; }
+            get { return "خدمة التحليل التاريخي"; }
         }
 
         public RateAnalyticsService(IRateRepository repository)
@@ -26,14 +23,9 @@ namespace CurrencyConverterApp.Services
             _repository = repository;
         }
 
-        public List<HistoricalPoint> GetHistoricalSeries(
-            string fromCurrency,
-            string toCurrency,
-            DateTime startDate,
-            DateTime endDate)
+        public List<HistoricalPoint> GetCurrencyHistory(string currencyCode, DateTime startDate, DateTime endDate)
         {
-            string fromCode = ValidateCurrencyCode(fromCurrency, "عملة المصدر");
-            string toCode = ValidateCurrencyCode(toCurrency, "عملة الهدف");
+            string code = ValidateCurrencyCode(currencyCode, "العملة");
 
             DateTime start = startDate.Date;
             DateTime end = endDate.Date;
@@ -42,11 +34,8 @@ namespace CurrencyConverterApp.Services
                 throw new ArgumentException("تاريخ البداية يجب أن يكون أقدم من أو يساوي تاريخ النهاية.");
             }
 
-            // تركيب البيانات المطلوب: List<HistoricalPoint> لبيانات الجدول والرسم البياني
-            List<HistoricalPoint> series = new List<HistoricalPoint>();
+            List<HistoricalPoint> points = new List<HistoricalPoint>();
             SortedList<DateTime, ExchangeRateFile> archive = _repository.GetArchive();
-
-            decimal? previousRate = null;
 
             foreach (KeyValuePair<DateTime, ExchangeRateFile> item in archive)
             {
@@ -55,78 +44,42 @@ namespace CurrencyConverterApp.Services
                     continue;
                 }
 
-                ExchangeRateFile file = item.Value;
-                decimal fromRate;
-                decimal toRate;
-                if (!file.Rates.TryGetValue(fromCode, out fromRate) ||
-                    !file.Rates.TryGetValue(toCode, out toRate))
+                decimal rate;
+                if (item.Value.Rates.TryGetValue(code, out rate))
                 {
-                    continue;
+                    points.Add(new HistoricalPoint(item.Key, rate));
                 }
-
-                decimal rate = fromCode == toCode
-                    ? 1.0000m
-                    : RoundRate(toRate / fromRate);
-
-                decimal? dailyChangePercent = null;
-                if (previousRate.HasValue && previousRate.Value > 0m)
-                {
-                    dailyChangePercent = Math.Round(
-                        ((rate - previousRate.Value) / previousRate.Value) * 100m,
-                        2,
-                        MidpointRounding.AwayFromZero);
-                }
-
-                series.Add(new HistoricalPoint(item.Key, rate, dailyChangePercent));
-                previousRate = rate;
             }
 
-            return series;
+            return points;
         }
 
         public HistoricalStats CalculateStats(IReadOnlyList<HistoricalPoint> points)
         {
             if (points == null || points.Count == 0)
             {
-                throw new InvalidOperationException("لا توجد نقاط بيانات تاريخية كافية لحساب الإحصائيات.");
+                throw new InvalidOperationException("لا توجد بيانات متاحة في الفترة المحددة.");
             }
 
-            HistoricalPoint minPoint = points[0];
-            HistoricalPoint maxPoint = points[0];
+            decimal min = points[0].Rate;
+            decimal max = points[0].Rate;
             decimal sum = 0m;
 
             foreach (HistoricalPoint point in points)
             {
-                if (point.Rate < minPoint.Rate)
+                if (point.Rate < min)
                 {
-                    minPoint = point;
+                    min = point.Rate;
                 }
-                if (point.Rate > maxPoint.Rate)
+                if (point.Rate > max)
                 {
-                    maxPoint = point;
+                    max = point.Rate;
                 }
                 sum += point.Rate;
             }
 
-            decimal average = RoundRate(sum / points.Count);
-            decimal startRate = points[0].Rate;
-            decimal endRate = points[points.Count - 1].Rate;
-            decimal changeAmount = RoundRate(endRate - startRate);
-            decimal changePercent = startRate > 0m
-                ? Math.Round((changeAmount / startRate) * 100m, 2, MidpointRounding.AwayFromZero)
-                : 0m;
-
-            return new HistoricalStats(
-                minPoint.Rate,
-                minPoint.Date,
-                maxPoint.Rate,
-                maxPoint.Date,
-                average,
-                startRate,
-                endRate,
-                changeAmount,
-                changePercent,
-                points.Count);
+            decimal avg = RoundRate(sum / points.Count);
+            return new HistoricalStats(points.Count, RoundRate(min), RoundRate(max), avg);
         }
     }
 }

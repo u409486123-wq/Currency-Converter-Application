@@ -4,11 +4,6 @@ d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-02.json
 d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-03.json
 d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-04.json
 d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-05.json
-d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-06.json
-d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-07.json
-d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-08.json
-d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-09.json
-d:\osama wadi\CurrencyConverterApp\bin\Debug\Data\2026-12-10.json
 d:\osama wadi\CurrencyConverterApp\bin\Debug\CurrencyConverterApp.exe.config
 d:\osama wadi\CurrencyConverterApp\bin\Debug\CurrencyConverterApp.exe
 d:\osama wadi\CurrencyConverterApp\bin\Debug\CurrencyConverterApp.pdb

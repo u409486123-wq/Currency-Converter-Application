@@ -18,7 +18,7 @@ namespace CurrencyConverterApp
             {
                 MessageBox.Show(
                     string.Format("حدث خطأ غير متوقع:\n{0}", args.Exception.Message),
-                    "خطأ في النظام",
+                    "خطأ",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             };
@@ -32,7 +32,6 @@ namespace CurrencyConverterApp
                         break;
                     }
 
-                    // تهيئة الخدمات عبر الواجهات البرمجية (Polymorphism & Dependency Injection)
                     IRateRepository rateRepository = new JsonRateRepository();
                     IConverterService converterService = new CurrencyConverterService(rateRepository);
                     IFavoritesService favoritesService = new InMemoryFavoritesService();

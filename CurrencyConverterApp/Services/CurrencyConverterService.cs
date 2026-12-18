@@ -5,10 +5,6 @@ using CurrencyConverterApp.Models;
 
 namespace CurrencyConverterApp.Services
 {
-    /// <summary>
-    /// خدمة تحويل العملات وحساب الأسعار التقاطعية.
-    /// ترث من BaseRateService وتنفذ الواجهة IConverterService.
-    /// </summary>
     public class CurrencyConverterService : BaseRateService, IConverterService
     {
         private readonly IRateRepository _repository;
@@ -31,45 +27,39 @@ namespace CurrencyConverterApp.Services
         {
             if (amount < 0m)
             {
-                throw new ArgumentOutOfRangeException("amount", "المبلغ المطلوب تحويله لا يمكن أن يكون سالباً.");
+                throw new ArgumentOutOfRangeException("amount", "المبلغ يجب أن يكون صفراً أو أكبر.");
             }
 
-            string fromCode = ValidateCurrencyCode(fromCurrency, "عملة المصدر");
-            string toCode = ValidateCurrencyCode(toCurrency, "عملة الهدف");
-
-            decimal crossRate = GetCrossRate(fromCode, toCode, date);
-            decimal converted = RoundAmount(amount * crossRate);
-
-            return new ConversionResult(amount, fromCode, toCode, converted, crossRate, date.Date);
-        }
-
-        public decimal GetCrossRate(string fromCurrency, string toCurrency, DateTime date)
-        {
             string fromCode = ValidateCurrencyCode(fromCurrency, "عملة المصدر");
             string toCode = ValidateCurrencyCode(toCurrency, "عملة الهدف");
 
             ExchangeRateFile rateFile = _repository.GetByDate(date);
+            decimal fromRate = GetRateFromFile(rateFile, fromCode, date);
+            decimal toRate = GetRateFromFile(rateFile, toCode, date);
 
-            decimal fromRate;
-            if (!rateFile.Rates.TryGetValue(fromCode, out fromRate))
-            {
-                throw new KeyNotFoundException(string.Format("العملة {0} غير متوفرة في ملف تاريخ {1:yyyy-MM-dd}.", fromCode, date));
-            }
+            decimal unitRate = fromCode == toCode ? 1.0000m : RoundRate(toRate / fromRate);
+            decimal converted = fromCode == toCode
+                ? RoundRate(amount)
+                : RoundRate(amount * (toRate / fromRate));
 
-            decimal toRate;
-            if (!rateFile.Rates.TryGetValue(toCode, out toRate))
-            {
-                throw new KeyNotFoundException(string.Format("العملة {0} غير متوفرة في ملف تاريخ {1:yyyy-MM-dd}.", toCode, date));
-            }
+            return new ConversionResult(amount, fromCode, toCode, converted, unitRate, date.Date);
+        }
+
+        public decimal GetUnitRate(string fromCurrency, string toCurrency, DateTime date)
+        {
+            string fromCode = ValidateCurrencyCode(fromCurrency, "عملة المصدر");
+            string toCode = ValidateCurrencyCode(toCurrency, "عملة الهدف");
 
             if (fromCode == toCode)
             {
                 return 1.0000m;
             }
 
-            // حساب السعر التقاطعي باستخدام decimal بدقة عالية
-            decimal rawCrossRate = toRate / fromRate;
-            return RoundRate(rawCrossRate);
+            ExchangeRateFile rateFile = _repository.GetByDate(date);
+            decimal fromRate = GetRateFromFile(rateFile, fromCode, date);
+            decimal toRate = GetRateFromFile(rateFile, toCode, date);
+
+            return RoundRate(toRate / fromRate);
         }
 
         public IReadOnlyList<CurrencyRate> GetCurrenciesForDate(DateTime date)
@@ -86,6 +76,16 @@ namespace CurrencyConverterApp.Services
             }
 
             return list;
+        }
+
+        private decimal GetRateFromFile(ExchangeRateFile rateFile, string code, DateTime date)
+        {
+            decimal rate;
+            if (!rateFile.Rates.TryGetValue(code, out rate))
+            {
+                throw new KeyNotFoundException(string.Format("العملة {0} غير متوفرة في تاريخ {1:dd-MM-yyyy}.", code, date));
+            }
+            return rate;
         }
     }
 }

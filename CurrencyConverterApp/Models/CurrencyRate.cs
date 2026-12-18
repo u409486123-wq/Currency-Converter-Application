@@ -2,12 +2,8 @@ using System;
 
 namespace CurrencyConverterApp.Models
 {
-    /// <summary>
-    /// يمثل سعر عملة واحدة مع اسمها العربي ورمزها.
-    /// </summary>
     public class CurrencyRate
     {
-        // مبدأ التغليف (Encapsulation): حماية البيانات ومنع التعديل العشوائي
         public string Code { get; private set; }
         public string ArabicName { get; private set; }
         public decimal Rate { get; private set; }
@@ -21,7 +17,7 @@ namespace CurrencyConverterApp.Models
         {
             if (string.IsNullOrWhiteSpace(code))
             {
-                throw new ArgumentException("رمز العملة لا يمكن أن يكون فارغاً.");
+                throw new ArgumentException("رمز العملة مطلوب.");
             }
             if (rate <= 0m)
             {

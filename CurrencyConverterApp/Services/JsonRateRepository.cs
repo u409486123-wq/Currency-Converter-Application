@@ -9,18 +9,13 @@ using CurrencyConverterApp.Models;
 
 namespace CurrencyConverterApp.Services
 {
-    /// <summary>
-    /// مستودع قراءة ملفات أسعار الصرف اليومية بصيغة JSON من مجلد Data.
-    /// يرث من BaseRateService وينفذ الواجهة IRateRepository.
-    /// </summary>
     public class JsonRateRepository : BaseRateService, IRateRepository
     {
-        // تركيب البيانات المطلوب: SortedList<DateTime, ExchangeRateFile> للأرشيف المرتب زمنياً
         private SortedList<DateTime, ExchangeRateFile> _archive;
 
         public override string ServiceName
         {
-            get { return "مستودع ملفات JSON لأسعار الصرف"; }
+            get { return "مستودع ملفات JSON"; }
         }
 
         public string DataDirectoryPath { get; private set; }
@@ -34,95 +29,87 @@ namespace CurrencyConverterApp.Services
             _archive = new SortedList<DateTime, ExchangeRateFile>();
         }
 
-        public SortedList<DateTime, ExchangeRateFile> LoadAllRates(out List<string> warnings)
+        public SortedList<DateTime, ExchangeRateFile> LoadAllRates(out List<string> errors)
         {
-            warnings = new List<string>();
-            SortedList<DateTime, ExchangeRateFile> loadedArchive = new SortedList<DateTime, ExchangeRateFile>();
+            errors = new List<string>();
+            SortedList<DateTime, ExchangeRateFile> loaded = new SortedList<DateTime, ExchangeRateFile>();
 
             if (!Directory.Exists(DataDirectoryPath))
             {
-                warnings.Add(string.Format("مجلد البيانات غير موجود: {0}", DataDirectoryPath));
-                _archive = loadedArchive;
+                errors.Add("مجلد البيانات غير موجود.");
+                _archive = loaded;
                 return _archive;
             }
 
             string[] jsonFiles = Directory.GetFiles(DataDirectoryPath, "*.json", SearchOption.TopDirectoryOnly);
             if (jsonFiles.Length == 0)
             {
-                warnings.Add("لا توجد ملفات JSON داخل مجلد البيانات (Data).");
-                _archive = loadedArchive;
+                errors.Add("لا توجد ملفات JSON في مجلد البيانات.");
+                _archive = loaded;
                 return _archive;
             }
 
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-
             foreach (string filePath in jsonFiles)
             {
-                string fileName = Path.GetFileName(filePath);
-                try
+                ExchangeRateFile rateFile;
+                string error;
+                if (!TryParseFile(filePath, out rateFile, out error))
                 {
-                    string rawJson = File.ReadAllText(filePath);
-                    if (string.IsNullOrWhiteSpace(rawJson))
-                    {
-                        warnings.Add(string.Format("تم تجاهل الملف {0} لأنه فارغ.", fileName));
-                        continue;
-                    }
-
-                    Dictionary<string, object> root = serializer.Deserialize<Dictionary<string, object>>(rawJson);
-                    if (root == null)
-                    {
-                        warnings.Add(string.Format("تم تجاهل الملف {0}: بنية JSON غير صالحة.", fileName));
-                        continue;
-                    }
-
-                    DateTime parsedDate;
-                    string dateError;
-                    if (!TryParseDateField(root, fileName, out parsedDate, out dateError))
-                    {
-                        warnings.Add(dateError);
-                        continue;
-                    }
-
-                    object baseObj;
-                    if (!root.TryGetValue("base", out baseObj) || baseObj == null || string.IsNullOrWhiteSpace(baseObj.ToString()))
-                    {
-                        warnings.Add(string.Format("تم تجاهل الملف {0}: حقل العملة الأساسية (base) مفقود أو فارغ.", fileName));
-                        continue;
-                    }
-                    string baseCurrency = baseObj.ToString().Trim().ToUpperInvariant();
-
-                    Dictionary<string, decimal> rates;
-                    string ratesError;
-                    if (!TryParseRatesField(root, fileName, out rates, out ratesError))
-                    {
-                        warnings.Add(ratesError);
-                        continue;
-                    }
-
-                    ExchangeRateFile rateFile = new ExchangeRateFile(parsedDate, baseCurrency, rates, fileName);
-                    string validationError;
-                    if (!rateFile.IsValid(out validationError))
-                    {
-                        warnings.Add(string.Format("تم تجاهل الملف {0}: {1}", fileName, validationError));
-                        continue;
-                    }
-
-                    if (loadedArchive.ContainsKey(rateFile.Date))
-                    {
-                        warnings.Add(string.Format("تم تجاهل الملف {0}: يوجد ملف آخر مسجل لنفس التاريخ ({1:yyyy-MM-dd}).", fileName, rateFile.Date));
-                        continue;
-                    }
-
-                    loadedArchive.Add(rateFile.Date, rateFile);
+                    errors.Add(error);
+                    continue;
                 }
-                catch (Exception ex)
+
+                if (loaded.ContainsKey(rateFile.Date))
                 {
-                    warnings.Add(string.Format("تعذر قراءة الملف {0}: {1}", fileName, ex.Message));
+                    errors.Add(string.Format("الملف {0}: يوجد ملف آخر لنفس التاريخ ({1:yyyy-MM-dd}).", rateFile.FileName, rateFile.Date));
+                    continue;
                 }
+
+                loaded.Add(rateFile.Date, rateFile);
             }
 
-            _archive = loadedArchive;
+            _archive = loaded;
             return _archive;
+        }
+
+        public int ImportFiles(string[] filePaths, out List<string> errors)
+        {
+            errors = new List<string>();
+            if (filePaths == null || filePaths.Length == 0)
+            {
+                return 0;
+            }
+
+            if (!Directory.Exists(DataDirectoryPath))
+            {
+                Directory.CreateDirectory(DataDirectoryPath);
+            }
+
+            int importedCount = 0;
+            foreach (string sourcePath in filePaths)
+            {
+                ExchangeRateFile rateFile;
+                string error;
+                if (!TryParseFile(sourcePath, out rateFile, out error))
+                {
+                    errors.Add(error);
+                    continue;
+                }
+
+                string targetName = string.Format("{0:yyyy-MM-dd}.json", rateFile.Date);
+                string targetPath = Path.Combine(DataDirectoryPath, targetName);
+                File.Copy(sourcePath, targetPath, true);
+
+                _archive[rateFile.Date] = new ExchangeRateFile(
+                    rateFile.Date,
+                    rateFile.BaseCurrency,
+                    rateFile.Rates,
+                    targetName);
+
+                importedCount++;
+            }
+
+            return importedCount;
         }
 
         public SortedList<DateTime, ExchangeRateFile> GetArchive()
@@ -134,7 +121,7 @@ namespace CurrencyConverterApp.Services
         {
             if (_archive == null || _archive.Count == 0)
             {
-                throw new InvalidOperationException("لا توجد ملفات أسعار صرف صالحة محملة حالياً.");
+                throw new InvalidOperationException("لا توجد بيانات أسعار صرف محملة.");
             }
 
             return _archive.Values[_archive.Count - 1];
@@ -146,7 +133,7 @@ namespace CurrencyConverterApp.Services
             ExchangeRateFile file;
             if (_archive == null || !_archive.TryGetValue(key, out file))
             {
-                throw new KeyNotFoundException(string.Format("لا تتوفر بيانات أسعار صرف للتاريخ {0:yyyy-MM-dd}.", key));
+                throw new KeyNotFoundException(string.Format("لا توجد بيانات للتاريخ {0:dd-MM-yyyy}.", key));
             }
 
             return file;
@@ -162,29 +149,85 @@ namespace CurrencyConverterApp.Services
             return dates;
         }
 
-        private bool TryParseDateField(
-            Dictionary<string, object> root,
-            string fileName,
-            out DateTime parsedDate,
-            out string error)
+        private bool TryParseFile(string filePath, out ExchangeRateFile rateFile, out string error)
+        {
+            rateFile = null;
+            string fileName = Path.GetFileName(filePath);
+
+            try
+            {
+                string rawJson = File.ReadAllText(filePath);
+                if (string.IsNullOrWhiteSpace(rawJson))
+                {
+                    error = string.Format("الملف {0}: فارغ.", fileName);
+                    return false;
+                }
+
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                Dictionary<string, object> root = serializer.Deserialize<Dictionary<string, object>>(rawJson);
+                if (root == null)
+                {
+                    error = string.Format("الملف {0}: صيغة JSON غير صالحة.", fileName);
+                    return false;
+                }
+
+                DateTime parsedDate;
+                if (!TryParseDate(root, fileName, out parsedDate, out error))
+                {
+                    return false;
+                }
+
+                object baseObj;
+                if (!root.TryGetValue("base", out baseObj) || baseObj == null)
+                {
+                    error = string.Format("الملف {0}: حقل العملة الأساسية (base) مفقود.", fileName);
+                    return false;
+                }
+
+                string baseCurrency = baseObj.ToString().Trim().ToUpperInvariant();
+
+                Dictionary<string, decimal> rates;
+                if (!TryParseRates(root, fileName, out rates, out error))
+                {
+                    return false;
+                }
+
+                ExchangeRateFile candidate = new ExchangeRateFile(parsedDate, baseCurrency, rates, fileName);
+                if (!candidate.IsValid(out error))
+                {
+                    return false;
+                }
+
+                rateFile = candidate;
+                error = string.Empty;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = string.Format("الملف {0}: تعذر قراءة الملف ({1}).", fileName, ex.Message);
+                return false;
+            }
+        }
+
+        private bool TryParseDate(Dictionary<string, object> root, string fileName, out DateTime parsedDate, out string error)
         {
             parsedDate = DateTime.MinValue;
             object dateObj;
             if (!root.TryGetValue("date", out dateObj) || dateObj == null)
             {
-                error = string.Format("تم تجاهل الملف {0}: حقل التاريخ (date) مفقود.", fileName);
+                error = string.Format("الملف {0}: حقل التاريخ (date) مفقود.", fileName);
                 return false;
             }
 
             string dateText = dateObj.ToString().Trim();
             if (!DateTime.TryParseExact(
                     dateText,
-                    new[] { "yyyy-MM-dd", "yyyy/MM/dd" },
+                    "yyyy-MM-dd",
                     CultureInfo.InvariantCulture,
                     DateTimeStyles.None,
                     out parsedDate))
             {
-                error = string.Format("تم تجاهل الملف {0}: صيغة التاريخ '{1}' غير صالحة (المتوقع yyyy-MM-dd).", fileName, dateText);
+                error = string.Format("الملف {0}: صيغة التاريخ '{1}' غير صالحة (المطلوب yyyy-MM-dd).", fileName, dateText);
                 return false;
             }
 
@@ -192,18 +235,13 @@ namespace CurrencyConverterApp.Services
             return true;
         }
 
-        private bool TryParseRatesField(
-            Dictionary<string, object> root,
-            string fileName,
-            out Dictionary<string, decimal> rates,
-            out string error)
+        private bool TryParseRates(Dictionary<string, object> root, string fileName, out Dictionary<string, decimal> rates, out string error)
         {
             rates = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-
             object ratesObj;
             if (!root.TryGetValue("rates", out ratesObj) || !(ratesObj is IDictionary))
             {
-                error = string.Format("تم تجاهل الملف {0}: حقل الأسعار (rates) مفقود أو ليس كائناً صالحاً.", fileName);
+                error = string.Format("الملف {0}: حقل الأسعار (rates) غير صالح.", fileName);
                 return false;
             }
 
@@ -213,13 +251,13 @@ namespace CurrencyConverterApp.Services
                 string code = entry.Key != null ? entry.Key.ToString().Trim().ToUpperInvariant() : string.Empty;
                 if (string.IsNullOrWhiteSpace(code))
                 {
-                    error = string.Format("تم تجاهل الملف {0}: يحتوي على رمز عملة فارغ.", fileName);
+                    error = string.Format("الملف {0}: رمز عملة فارغ.", fileName);
                     return false;
                 }
 
                 if (entry.Value == null)
                 {
-                    error = string.Format("تم تجاهل الملف {0}: قيمة سعر الصرف للعملة {1} فارغة.", fileName, code);
+                    error = string.Format("الملف {0}: قيمة العملة {1} فارغة.", fileName, code);
                     return false;
                 }
 
@@ -227,13 +265,13 @@ namespace CurrencyConverterApp.Services
                 decimal rateValue;
                 if (!decimal.TryParse(rawValue, NumberStyles.Any, CultureInfo.InvariantCulture, out rateValue))
                 {
-                    error = string.Format("تم تجاهل الملف {0}: قيمة غير رقمية للعملة {1}.", fileName, code);
+                    error = string.Format("الملف {0}: قيمة غير رقمية للعملة {1}.", fileName, code);
                     return false;
                 }
 
                 if (rateValue <= 0m)
                 {
-                    error = string.Format("تم تجاهل الملف {0}: سعر العملة {1} يجب أن يكون أكبر من صفر.", fileName, code);
+                    error = string.Format("الملف {0}: سعر العملة {1} يجب أن يكون موجباً.", fileName, code);
                     return false;
                 }
 
